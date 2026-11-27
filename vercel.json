@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/indos.js": {
+      "maxDuration": 60
+    }
+  }
+}
