@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Indos API Tester</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131823;
+      --border: #232b3b;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #f97316;
+      --accent-hover: #ea580c;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 960px; margin: 0 auto; display: grid; gap: 16px; }
+    .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .header h1 { margin: 0; font-size: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 680px) { .grid-2 { grid-template-columns: 1fr; } }
+    label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%; background: #0d1117; border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 0.9rem;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 140px; resize: vertical; }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      background: #1b2230; border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      padding: 12px 18px; font-weight: 600; cursor: pointer; font-size: 0.95rem;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    pre {
+      margin: 0; background: #0d1117; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; overflow-x: auto; font-size: 0.82rem; max-height: 360px;
+    }
+    .preview img, .preview video { max-width: 100%; border-radius: 8px; margin-top: 8px; }
+    .status { font-size: 0.82rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Indos.tech API Testing Console</h1>
+      <span class="status" id="statusText">Ready</span>
+    </div>
+
+    <div class="card">
+      <div class="presets">
+        <button class="chip" onclick="loadPreset('chat')">Preset: Chat (Sarvam-105B)</button>
+        <button class="chip" onclick="loadPreset('image')">Preset: Image Gen</button>
+        <button class="chip" onclick="loadPreset('video')">Preset: Video Gen</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Endpoint (after /v1/)</label>
+          <input type="text" id="endpoint" value="chat/completions" />
+        </div>
+        <div>
+          <label>API Key (Optional if set in Vercel Env)</label>
+          <input type="password" id="apiKey" placeholder="Leave blank to use INDOS_API_KEY" />
+        </div>
+      </div>
+
+      <div>
+        <label>Quick Prompt (auto-updates JSON below)</label>
+        <input type="text" id="quickPrompt" placeholder="Type prompt here..." oninput="syncPrompt()" />
+      </div>
+
+      <div>
+        <label>JSON Request Payload</label>
+        <textarea id="payload"></textarea>
+      </div>
+
+      <button class="primary" id="runBtn" onclick="sendRequest()">Send Test Request</button>
+    </div>
+
+    <div class="card">
+      <label>Output Preview</label>
+      <div class="preview" id="previewBox">Response will appear here...</div>
+      <label>Raw JSON Response</label>
+      <pre id="rawBox">{}</pre>
+    </div>
+  </div>
+
+  <script>
+    const presets = {
+      chat: {
+        endpoint: 'chat/completions',
+        body: {
+          model: 'sarvam/sarvam-105b',
+          messages: [{ role: 'user', content: 'Hello, give a 2-line test reply.' }]
+        }
+      },
+      image: {
+        endpoint: 'images/generations',
+        body: {
+          model: 'meta/muse-image',
+          prompt: 'Minimalist studio product shot of a matte black perfume bottle on stone',
+          size: '1024x1024'
+        }
+      },
+      video: {
+        endpoint: 'videos/generations',
+        body: {
+          model: 'bytedance/seedance-2.0',
+          prompt: 'Cinematic slow pan over misty green mountains at sunrise, 4k',
+          duration: 5
+        }
+      }
+    };
+
+    let currentType = 'chat';
+
+    function loadPreset(type) {
+      currentType = type;
+      document.getElementById('endpoint').value = presets[type].endpoint;
+      document.getElementById('payload').value = JSON.stringify(presets[type].body, null, 2);
+    }
+
+    function syncPrompt() {
+      const val = document.getElementById('quickPrompt').value;
+      try {
+        const obj = JSON.parse(document.getElementById('payload').value);
+        if (Array.isArray(obj.messages) && obj.messages.length > 0) {
+          obj.messages[obj.messages.length - 1].content = val;
+        } else if ('prompt' in obj) {
+          obj.prompt = val;
+        }
+        document.getElementById('payload').value = JSON.stringify(obj, null, 2);
+      } catch (_) {}
+    }
+
+    async function sendRequest() {
+      const btn = document.getElementById('runBtn');
+      const statusText = document.getElementById('statusText');
+      const previewBox = document.getElementById('previewBox');
+      const rawBox = document.getElementById('rawBox');
+
+      let parsedPayload;
+      try {
+        parsedPayload = JSON.parse(document.getElementById('payload').value);
+      } catch (e) {
+        alert('Invalid JSON in Payload!');
+        return;
+      }
+
+      btn.disabled = true;
+      statusText.textContent = 'Sending request...';
+      const t0 = performance.now();
+
+      try {
+        const res = await fetch('/api/indos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            endpoint: document.getElementById('endpoint').value,
+            customKey: document.getElementById('apiKey').value,
+            payload: parsedPayload
+          })
+        });
+
+        const result = await res.json();
+        const ms = Math.round(performance.now() - t0);
+        statusText.textContent = `Status: ${result.status || res.status} (${ms} ms)`;
+        rawBox.textContent = JSON.stringify(result, null, 2);
+
+        renderPreview(result.data);
+      } catch (err) {
+        statusText.textContent = 'Network error';
+        rawBox.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderPreview(data) {
+      const box = document.getElementById('previewBox');
+      if (!data) { box.textContent = 'No data returned.'; return; }
+
+      // Chat text
+      const msg = data?.choices?.[0]?.message?.content;
+      if (msg) {
+        box.textContent = msg;
+        return;
+      }
+
+      // Image / Video URL detection
+      const url = data?.data?.[0]?.url || data?.url || data?.output?.[0] || data?.video_url;
+      if (typeof url === 'string') {
+        if (url.match(/\.(mp4|webm|mov)(\?|$)/i) || currentType === 'video') {
+          box.innerHTML = `<video src="${url}" controls autoplay loop></video><p><a href="${url}" target="_blank" style="color:#f97316">Open Video URL</a></p>`;
+        } else {
+          box.innerHTML = `<img src="${url}" alt="Generated output" /><p><a href="${url}" target="_blank" style="color:#f97316">Open Image URL</a></p>`;
+        }
+        return;
+      }
+
+      box.textContent = 'Response received. Check Raw JSON below for job ID or fields.';
+    }
+
+    loadPreset('chat');
+  </script>
+</body>
+  </html>
+  
